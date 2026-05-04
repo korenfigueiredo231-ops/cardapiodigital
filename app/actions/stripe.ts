@@ -14,6 +14,7 @@ interface CheckoutData {
   items: CartItem[]
   subtotal: number
   deliveryFee: number
+  cardFee: number
   total: number
   customerName: string
   customerPhone: string
@@ -63,6 +64,21 @@ export async function createCheckoutSession(data: CheckoutData) {
     })
   }
 
+  // Add card fee if applicable
+  if (data.cardFee > 0) {
+    lineItems.push({
+      price_data: {
+        currency: 'brl',
+        product_data: {
+          name: 'Taxa de Cartão',
+          description: 'Taxa de processamento do cartão',
+        },
+        unit_amount: Math.round(data.cardFee * 100),
+      },
+      quantity: 1,
+    })
+  }
+
   // Create checkout session
   const session = await stripe.checkout.sessions.create({
     ui_mode: 'embedded',
@@ -78,6 +94,7 @@ export async function createCheckoutSession(data: CheckoutData) {
       items_json: JSON.stringify(data.items),
       subtotal: data.subtotal.toString(),
       delivery_fee: data.deliveryFee.toString(),
+      card_fee: data.cardFee.toString(),
       total: data.total.toString(),
     },
     redirect_on_completion: 'never',

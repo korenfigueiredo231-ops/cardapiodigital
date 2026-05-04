@@ -26,6 +26,7 @@ interface StripeCheckoutProps {
   items: CartItem[]
   subtotal: number
   deliveryFee: number
+  cardFee: number
   total: number
   customerName: string
   customerPhone: string
@@ -40,6 +41,7 @@ export default function StripeCheckout({
   items,
   subtotal,
   deliveryFee,
+  cardFee,
   total,
   customerName,
   customerPhone,
@@ -61,6 +63,7 @@ export default function StripeCheckout({
           items,
           subtotal,
           deliveryFee,
+          cardFee,
           total,
           customerName,
           customerPhone,
@@ -79,7 +82,7 @@ export default function StripeCheckout({
     }
 
     initCheckout()
-  }, [items, subtotal, deliveryFee, total, customerName, customerPhone, customerAddress, observations, isPreOrder])
+  }, [items, subtotal, deliveryFee, cardFee, total, customerName, customerPhone, customerAddress, observations, isPreOrder])
 
   const handleComplete = useCallback(async () => {
     if (!sessionId) return

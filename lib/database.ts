@@ -39,6 +39,7 @@ export interface Order {
   }>
   subtotal?: number
   delivery_fee?: number
+  card_fee?: number
   total: number
   status: string
   created_at?: string
@@ -223,18 +224,19 @@ export async function createOrder(order: Omit<Order, "id" | "created_at" | "upda
   const supabase = await createClient()
   const { data, error } = await supabase
     .from("orders")
-    .insert({
-      customer_name: order.customer_name || null,
-      customer_phone: order.customer_phone || null,
-      customer_address: order.customer_address || null,
-      payment_method: order.payment_method || null,
-      notes: order.notes || null,
-      items: order.items,
-      subtotal: order.subtotal || 0,
-      delivery_fee: order.delivery_fee || 0,
-      total: order.total,
-      status: order.status,
-    })
+.insert({
+  customer_name: order.customer_name || null,
+  customer_phone: order.customer_phone || null,
+  customer_address: order.customer_address || null,
+  payment_method: order.payment_method || null,
+  notes: order.notes || null,
+  items: order.items,
+  subtotal: order.subtotal || 0,
+  delivery_fee: order.delivery_fee || 0,
+  card_fee: order.card_fee || 0,
+  total: order.total,
+  status: order.status,
+  })
     .select()
     .single()
 
