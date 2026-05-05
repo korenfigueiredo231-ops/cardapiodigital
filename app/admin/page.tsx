@@ -407,6 +407,9 @@ export default function AdminPanel() {
 
   const [deliveryConfig, setDeliveryConfig] = useState({ fee: 0, freeDeliveryMinimum: 0, enabled: true })
 
+  // Taxa de cartão
+  const [cardFeeConfig, setCardFeeConfig] = useState({ percentage: 0, enabled: false })
+
   const [scheduleConfig, setScheduleConfig] = useState({
     enabled: true,
     allowPreOrder: true,
@@ -676,20 +679,62 @@ export default function AdminPanel() {
           setIsAuthenticated(true)
         }
 
-        // Load configs from localStorage
-        const savedWhatsapp = localStorage.getItem("whatsappConfig")
-        if (savedWhatsapp) {
-          setWhatsappConfig(JSON.parse(savedWhatsapp))
-        }
-
-        const savedDelivery = localStorage.getItem("deliveryConfig")
-        if (savedDelivery) {
-          setDeliveryConfig(JSON.parse(savedDelivery))
-        }
-
-        const savedSchedule = localStorage.getItem("scheduleConfig")
-        if (savedSchedule) {
-          setScheduleConfig(JSON.parse(savedSchedule))
+        // Load configs from database
+        try {
+          const settingsResponse = await fetch("/api/settings")
+          if (settingsResponse.ok) {
+            const settings = await settingsResponse.json()
+            
+            // Atualizar configs com dados do banco
+            if (settings.whatsapp_phone || settings.whatsapp_message) {
+              setWhatsappConfig({
+                phone: settings.whatsapp_phone || "",
+                message: settings.whatsapp_message || "Olá! Gostaria de fazer o seguinte pedido:"
+              })
+            }
+            
+            setDeliveryConfig({
+              fee: Number(settings.delivery_fee) || 0,
+              freeDeliveryMinimum: Number(settings.free_delivery_minimum) || 0,
+              enabled: settings.delivery_enabled !== false
+            })
+            
+            setCardFeeConfig({
+              percentage: Number(settings.card_fee_percentage) || 0,
+              enabled: settings.card_fee_enabled || false
+            })
+            
+            setScheduleConfig({
+              enabled: settings.schedule_enabled !== false,
+              allowPreOrder: settings.allow_pre_order !== false,
+              weekdays: { 
+                open: settings.weekdays_open || "13:00", 
+                close: settings.weekdays_close || "22:00", 
+                closed: settings.weekdays_closed || false 
+              },
+              saturday: { 
+                open: settings.saturday_open || "17:00", 
+                close: settings.saturday_close || "22:00", 
+                closed: settings.saturday_closed || false 
+              },
+              sunday: { 
+                open: settings.sunday_open || "", 
+                close: settings.sunday_close || "", 
+                closed: settings.sunday_closed !== false 
+              }
+            })
+          }
+        } catch (configError) {
+          console.error("Erro ao carregar configurações do banco:", configError)
+          // Fallback to localStorage
+          const savedWhatsapp = localStorage.getItem("whatsappConfig")
+          if (savedWhatsapp) setWhatsappConfig(JSON.parse(savedWhatsapp))
+          
+          const savedDelivery = localStorage.getItem("deliveryConfig")
+          if (savedDelivery) setDeliveryConfig(JSON.parse(savedDelivery))
+          
+          const savedSchedule = localStorage.getItem("scheduleConfig")
+          if (savedSchedule) setScheduleConfig(JSON.parse(savedSchedule))
         }
       }
     } catch (error) {
@@ -2006,23 +2051,105 @@ Confirma o fechamento?
     }
   }
 
-  const handleSaveWhatsappConfig = () => {
+  const handleSaveWhatsappConfig = async () => {
     if (!whatsappConfig.phone) {
       alert("Por favor, insira o número do WhatsApp")
       return
     }
-    localStorage.setItem("whatsappConfig", JSON.stringify(whatsappConfig))
-    alert("Configuração do WhatsApp salva com sucesso!")
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          whatsapp_phone: whatsappConfig.phone,
+          whatsapp_message: whatsappConfig.message
+        })
+      })
+      if (response.ok) {
+        alert("Configuração do WhatsApp salva com sucesso!")
+      } else {
+        throw new Error("Falha ao salvar")
+      }
+    } catch (error) {
+      console.error("Erro ao salvar:", error)
+      localStorage.setItem("whatsappConfig", JSON.stringify(whatsappConfig))
+      alert("Configuração salva localmente (erro no servidor)")
+    }
   }
 
-const handleSaveDeliveryConfig = () => {
-  localStorage.setItem("deliveryConfig", JSON.stringify(deliveryConfig))
-  alert("Configuração de entrega salva com sucesso!")
+  const handleSaveDeliveryConfig = async () => {
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          delivery_fee: deliveryConfig.fee,
+          free_delivery_minimum: deliveryConfig.freeDeliveryMinimum,
+          delivery_enabled: deliveryConfig.enabled
+        })
+      })
+      if (response.ok) {
+        alert("Configuração de entrega salva com sucesso!")
+      } else {
+        throw new Error("Falha ao salvar")
+      }
+    } catch (error) {
+      console.error("Erro ao salvar:", error)
+      localStorage.setItem("deliveryConfig", JSON.stringify(deliveryConfig))
+      alert("Configuração salva localmente (erro no servidor)")
+    }
   }
 
-  const handleSaveScheduleConfig = () => {
-    localStorage.setItem("scheduleConfig", JSON.stringify(scheduleConfig))
-    alert("Horário de funcionamento salvo com sucesso!")
+  const handleSaveCardFeeConfig = async () => {
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          card_fee_percentage: cardFeeConfig.percentage,
+          card_fee_enabled: cardFeeConfig.enabled
+        })
+      })
+      if (response.ok) {
+        alert("Taxa de cartão salva com sucesso!")
+      } else {
+        throw new Error("Falha ao salvar")
+      }
+    } catch (error) {
+      console.error("Erro ao salvar:", error)
+      alert("Erro ao salvar configuração de taxa de cartão")
+    }
+  }
+
+  const handleSaveScheduleConfig = async () => {
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          schedule_enabled: scheduleConfig.enabled,
+          allow_pre_order: scheduleConfig.allowPreOrder,
+          weekdays_open: scheduleConfig.weekdays.open,
+          weekdays_close: scheduleConfig.weekdays.close,
+          weekdays_closed: scheduleConfig.weekdays.closed,
+          saturday_open: scheduleConfig.saturday.open,
+          saturday_close: scheduleConfig.saturday.close,
+          saturday_closed: scheduleConfig.saturday.closed,
+          sunday_open: scheduleConfig.sunday.open,
+          sunday_close: scheduleConfig.sunday.close,
+          sunday_closed: scheduleConfig.sunday.closed
+        })
+      })
+      if (response.ok) {
+        alert("Horário de funcionamento salvo com sucesso!")
+      } else {
+        throw new Error("Falha ao salvar")
+      }
+    } catch (error) {
+      console.error("Erro ao salvar:", error)
+      localStorage.setItem("scheduleConfig", JSON.stringify(scheduleConfig))
+      alert("Configuração salva localmente (erro no servidor)")
+    }
   }
 
   const addCategory = async () => {
@@ -4570,6 +4697,51 @@ const handleSaveDeliveryConfig = () => {
                     </div>
                   </div>
 <Button onClick={handleSaveDeliveryConfig} className="mt-4">Salvar Configurações de Entrega</Button>
+  </div>
+
+  {/* Taxa de Cartão */}
+  <div className="border-t pt-6">
+    <h3 className="text-lg font-semibold mb-2 flex items-center gap-2">
+      <CreditCard className="w-5 h-5 text-blue-600" />
+      Taxa de Cartão
+    </h3>
+    <p className="text-sm text-gray-600 mb-4">
+      Aplique uma taxa percentual em todos os pedidos pagos com cartão (crédito, débito ou online).
+    </p>
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <Label htmlFor="card-fee-percentage">Taxa de Cartão (%)</Label>
+        <Input
+          id="card-fee-percentage"
+          type="number"
+          step="0.1"
+          min="0"
+          max="100"
+          placeholder="3.5"
+          value={cardFeeConfig.percentage || ""}
+          onChange={(e) => setCardFeeConfig({ ...cardFeeConfig, percentage: Number(e.target.value) })}
+        />
+        <p className="text-xs text-gray-500 mt-1">Ex: 3.5 para cobrar 3.5% a mais</p>
+      </div>
+      <div className="flex items-end">
+        <div className="flex items-center space-x-2">
+          <input
+            type="checkbox"
+            id="card-fee-enabled"
+            checked={cardFeeConfig.enabled}
+            onChange={(e) => setCardFeeConfig({ ...cardFeeConfig, enabled: e.target.checked })}
+            className="w-4 h-4 rounded border-gray-300"
+          />
+          <Label htmlFor="card-fee-enabled">Cobrar taxa de cartão</Label>
+        </div>
+      </div>
+    </div>
+    {cardFeeConfig.enabled && cardFeeConfig.percentage > 0 && (
+      <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800">
+        <strong>Exemplo:</strong> Em um pedido de R$ 100,00, será cobrado R$ {(100 * cardFeeConfig.percentage / 100).toFixed(2)} de taxa, totalizando R$ {(100 + (100 * cardFeeConfig.percentage / 100)).toFixed(2)}
+      </div>
+    )}
+    <Button onClick={handleSaveCardFeeConfig} className="mt-4">Salvar Taxa de Cartão</Button>
   </div>
 
   <div className="border-t pt-6">

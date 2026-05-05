@@ -62,6 +62,11 @@ export default function DigitalMenu() {
     enabled: true,
   })
 
+  const [cardFeeConfig, setCardFeeConfig] = useState({
+    percentage: 0,
+    enabled: false,
+  })
+
   const [scheduleConfig, setScheduleConfig] = useState({
     enabled: true,
     allowPreOrder: true,
@@ -131,17 +136,59 @@ export default function DigitalMenu() {
 
     loadData()
 
-    // Load delivery config from localStorage
-    const savedDeliveryConfig = localStorage.getItem("deliveryConfig")
-    if (savedDeliveryConfig) {
-      setDeliveryConfig(JSON.parse(savedDeliveryConfig))
+    // Load configs from database
+    const loadSettings = async () => {
+      try {
+        const settingsResponse = await fetch("/api/settings")
+        if (settingsResponse.ok) {
+          const settings = await settingsResponse.json()
+          
+          setDeliveryConfig({
+            fee: Number(settings.delivery_fee) || 0,
+            freeDeliveryMinimum: Number(settings.free_delivery_minimum) || 0,
+            enabled: settings.delivery_enabled !== false
+          })
+          
+          setCardFeeConfig({
+            percentage: Number(settings.card_fee_percentage) || 0,
+            enabled: settings.card_fee_enabled || false
+          })
+          
+          setScheduleConfig({
+            enabled: settings.schedule_enabled !== false,
+            allowPreOrder: settings.allow_pre_order !== false,
+            weekdays: { 
+              open: settings.weekdays_open || "13:00", 
+              close: settings.weekdays_close || "22:00", 
+              closed: settings.weekdays_closed || false 
+            },
+            saturday: { 
+              open: settings.saturday_open || "17:00", 
+              close: settings.saturday_close || "22:00", 
+              closed: settings.saturday_closed || false 
+            },
+            sunday: { 
+              open: settings.sunday_open || "", 
+              close: settings.sunday_close || "", 
+              closed: settings.sunday_closed !== false 
+            }
+          })
+        }
+      } catch (error) {
+        console.error("Erro ao carregar configurações:", error)
+        // Fallback to localStorage
+        const savedDeliveryConfig = localStorage.getItem("deliveryConfig")
+        if (savedDeliveryConfig) {
+          setDeliveryConfig(JSON.parse(savedDeliveryConfig))
+        }
+        const savedScheduleConfig = localStorage.getItem("scheduleConfig")
+        if (savedScheduleConfig) {
+          setScheduleConfig(JSON.parse(savedScheduleConfig))
+        }
+      }
     }
-
-    // Load schedule config from localStorage
-    const savedScheduleConfig = localStorage.getItem("scheduleConfig")
-    if (savedScheduleConfig) {
-      setScheduleConfig(JSON.parse(savedScheduleConfig))
-    }
+    
+    loadSettings()
   }, [])
 
   const visibleProducts = products.filter(
@@ -202,8 +249,24 @@ export default function DigitalMenu() {
     return deliveryConfig.fee
   }
 
+  // Calcula taxa de cartão com base no método de pagamento selecionado
+  const getCardFee = () => {
+    if (!cardFeeConfig.enabled || cardFeeConfig.percentage <= 0) return 0
+    
+    // Só cobra taxa se for cartão
+    const isCardPayment = customerData.paymentMethod?.includes("cartao") || 
+                          customerData.paymentMethod === "cartao_credito" ||
+                          customerData.paymentMethod === "cartao_debito" ||
+                          customerData.paymentMethod === "cartao-online"
+    
+    if (!isCardPayment) return 0
+    
+    const subtotal = getCartTotal() + getDeliveryFee()
+    return (subtotal * cardFeeConfig.percentage) / 100
+  }
+
   const getOrderTotal = () => {
-    return getCartTotal() + getDeliveryFee()
+    return getCartTotal() + getDeliveryFee() + getCardFee()
   }
 
   const isStoreOpen = () => {
@@ -321,6 +384,7 @@ const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
       }),
       subtotal: getCartTotal(),
       delivery_fee: getDeliveryFee(),
+      card_fee: getCardFee(),
       total: getOrderTotal(),
       status: "pendente",
     }
@@ -471,6 +535,12 @@ const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
 
   const handleStripeSuccess = async (sessionId: string) => {
     const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
+    // Calcula taxa de cartão para pagamento Stripe
+    const stripeCardFee = cardFeeConfig.enabled && cardFeeConfig.percentage > 0
+      ? ((getCartTotal() + getDeliveryFee()) * cardFeeConfig.percentage) / 100
+      : 0
+    const stripeTotal = getCartTotal() + getDeliveryFee() + stripeCardFee
+    
     const orderData = {
       customer_name: customerData.name,
       customer_phone: customerData.phone,
@@ -492,7 +562,8 @@ const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
       }),
       subtotal: getCartTotal(),
       delivery_fee: getDeliveryFee(),
-      total: getOrderTotal(),
+      card_fee: stripeCardFee,
+      total: stripeTotal,
       status: "pago",
     }
 
@@ -865,6 +936,12 @@ const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
                           Frete grátis em pedidos acima de R$ {deliveryConfig.freeDeliveryMinimum.toFixed(2)}
                         </p>
                       )}
+                      {getCardFee() > 0 && (
+                        <div className="flex justify-between items-center text-sm">
+                          <span>Taxa de cartão ({cardFeeConfig.percentage}%):</span>
+                          <span>R$ {getCardFee().toFixed(2)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center font-bold text-lg pt-2 border-t">
                         <span>Total:</span>
                         <span>R$ {getOrderTotal().toFixed(2)}</span>
@@ -1174,6 +1251,17 @@ const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
                     )}
                   </div>
                 )}
+                {getCardFee() > 0 && (
+                  <div className="flex justify-between text-sm text-blue-600">
+                    <span>Taxa de cartão ({cardFeeConfig.percentage}%):</span>
+                    <span>R$ {getCardFee().toFixed(2)}</span>
+                  </div>
+                )}
+                {cardFeeConfig.enabled && cardFeeConfig.percentage > 0 && !customerData.paymentMethod?.includes("cartao") && customerData.paymentMethod !== "cartao-online" && (
+                  <p className="text-xs text-gray-500">
+                    Pagamento com cartão inclui taxa de {cardFeeConfig.percentage}%
+                  </p>
+                )}
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
                   <span>Total:</span>
                   <span>R$ {getOrderTotal().toFixed(2)}</span>
@@ -1308,6 +1396,9 @@ const isPreOrderNow = !isStoreOpen() && scheduleConfig.allowPreOrder
           })}
           subtotal={getCartTotal()}
           deliveryFee={getDeliveryFee()}
+          cardFee={cardFeeConfig.enabled && cardFeeConfig.percentage > 0 
+            ? ((getCartTotal() + getDeliveryFee()) * cardFeeConfig.percentage) / 100 
+            : 0}
           total={getOrderTotal()}
           customerName={customerData.name}
           customerPhone={customerData.phone}
